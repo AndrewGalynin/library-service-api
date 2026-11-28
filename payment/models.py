@@ -41,5 +41,7 @@ class Payment(models.Model):
         ordering = ["-id"]
 
     def __str__(self):
-        return (f"Payment #{self.id} "
-                f"({self.type} - {self.status}): ${self.money_to_pay}")
+        return (
+            f"Payment #{self.id} "
+            f"({self.type} - {self.status}): ${self.money_to_pay}"
+        )

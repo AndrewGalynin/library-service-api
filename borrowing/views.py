@@ -33,15 +33,15 @@ from borrowing.serializers import (
                 type=OpenApiTypes.BOOL,
                 location=OpenApiParameter.QUERY,
                 description="Filter by active status "
-                            "(true = not returned yet, "
-                            "false = already returned).",
+                "(true = not returned yet, "
+                "false = already returned).",
             ),
             OpenApiParameter(
                 name="user_id",
                 type=OpenApiTypes.INT,
                 location=OpenApiParameter.QUERY,
                 description="Filter borrowings by specific user ID "
-                            "(available for admin users only).",
+                "(available for admin users only).",
             ),
         ],
     ),
@@ -57,7 +57,7 @@ from borrowing.serializers import (
     retrieve=extend_schema(
         summary="Retrieve borrowing details",
         description="Get detailed information about a specific borrowing, "
-                    "including linked Stripe payments.",
+        "including linked Stripe payments.",
     ),
 )
 class BorrowingViewSet(
@@ -66,10 +66,9 @@ class BorrowingViewSet(
     mixins.RetrieveModelMixin,
     viewsets.GenericViewSet,
 ):
-    queryset = Borrowing.objects.select_related(
-        "book",
-        "user"
-    ).prefetch_related("payments")
+    queryset = Borrowing.objects.select_related("book", "user").prefetch_related(
+        "payments"
+    )
     permission_classes = (IsAuthenticated,)
 
     def get_queryset(self):

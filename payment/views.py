@@ -105,7 +105,7 @@ class PaymentViewSet(
     @extend_schema(
         summary="Handle cancelled Stripe payment",
         description="Callback endpoint for Stripe Checkout cancel redirect. "
-                    "Informs the user that payment is paused.",
+        "Informs the user that payment is paused.",
     )
     @action(
         methods=["GET"],

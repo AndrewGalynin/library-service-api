@@ -22,9 +22,7 @@ def calculate_fine_amount(borrowing: Borrowing) -> Decimal:
     ):
         return Decimal("0.00")
 
-    overdue_days = (
-        borrowing.actual_return_date - borrowing.expected_return_date
-    ).days
+    overdue_days = (borrowing.actual_return_date - borrowing.expected_return_date).days
     return (
         Decimal(overdue_days)
         * borrowing.book.daily_fee

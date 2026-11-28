@@ -46,16 +46,12 @@ class BorrowingCreateSerializer(serializers.ModelSerializer):
 
     def validate_book(self, value):
         if value.inventory <= 0:
-            raise serializers.ValidationError(
-                "This book is currently out of stock."
-            )
+            raise serializers.ValidationError("This book is currently out of stock.")
         return value
 
     def create(self, validated_data):
         with transaction.atomic():
-            book = Book.objects.select_for_update().get(
-                pk=validated_data["book"].pk
-            )
+            book = Book.objects.select_for_update().get(pk=validated_data["book"].pk)
             if book.inventory <= 0:
                 raise serializers.ValidationError(
                     {"book": "This book is currently out of stock."}
@@ -82,16 +78,12 @@ class BorrowingReturnSerializer(serializers.ModelSerializer):
 
     def validate(self, attrs):
         if self.instance.actual_return_date is not None:
-            raise serializers.ValidationError(
-                "This book has already been returned."
-            )
+            raise serializers.ValidationError("This book has already been returned.")
         return attrs
 
     def update(self, instance, validated_data):
         with transaction.atomic():
-            book = Book.objects.select_for_update().get(
-                pk=instance.book.pk
-            )
+            book = Book.objects.select_for_update().get(pk=instance.book.pk)
             book.inventory += 1
             book.save(update_fields=["inventory"])
 
