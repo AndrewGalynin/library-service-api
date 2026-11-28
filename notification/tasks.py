@@ -10,9 +10,7 @@ def send_telegram_notification(message: str) -> bool:
 
 def check_overdue_borrowings() -> None:
     today = timezone.now().date()
-    overdue_borrowings = Borrowing.objects.select_related(
-        "book", "user"
-    ).filter(
+    overdue_borrowings = Borrowing.objects.select_related("book", "user").filter(
         expected_return_date__lte=today,
         actual_return_date__isnull=True,
     )

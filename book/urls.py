@@ -8,6 +8,4 @@ app_name = "book"
 router = DefaultRouter()
 router.register("", BookViewSet)
 
-urlpatterns = [
-    path("", include(router.urls))
-]
+urlpatterns = [path("", include(router.urls))]

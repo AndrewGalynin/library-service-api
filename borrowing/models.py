@@ -23,5 +23,6 @@ class Borrowing(models.Model):
         ordering = ["-borrow_date", "-id"]
 
     def __str__(self):
-        return (f"{self.user.email} borrowed "
-                f"'{self.book.title}' ({self.borrow_date})")
+        return (
+            f"{self.user.email} borrowed " f"'{self.book.title}' ({self.borrow_date})"
+        )
