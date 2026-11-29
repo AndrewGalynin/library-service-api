@@ -2,6 +2,7 @@ from decimal import Decimal
 import stripe
 from django.conf import settings
 from django.urls import reverse
+from django_q.tasks import async_task
 
 from borrowing.models import Borrowing
 from payment.models import Payment
@@ -75,3 +76,29 @@ def create_stripe_session(
         session_id=checkout_session.id,
         money_to_pay=amount,
     )
+
+
+def fulfill_checkout_session(session_id: str) -> Payment | None:
+    payment = Payment.objects.filter(session_id=session_id).first()
+    if not payment:
+        return None
+
+    if payment.status != Payment.Status.PAID:
+        payment.status = Payment.Status.PAID
+        payment.save(update_fields=["status"])
+
+        message = (
+            f"<b>Payment Successful!</b>\n"
+            f"Payment ID: #{payment.id}\n"
+            f"Type: {payment.type}\n"
+            f"Amount: ${payment.money_to_pay} USD\n"
+            f"Borrowing ID: #{payment.borrowing.id}\n"
+            f"Book: {payment.borrowing.book.title}\n"
+            f"User: {payment.borrowing.user.email}"
+        )
+        async_task(
+            "notification.tasks.send_telegram_notification",
+            message,
+        )
+
+    return payment

@@ -1,3 +1,4 @@
+import stripe
 from datetime import timedelta
 from decimal import Decimal
 from unittest.mock import patch
@@ -116,19 +117,38 @@ class BorrowingApiTests(TestCase):
         )
 
         res_all_own = self.client.get(BORROWINGS_URL)
-        self.assertEqual(len(res_all_own.data), 2)
+        self.assertEqual(len(res_all_own.data["results"]), 2)
 
         res_active = self.client.get(BORROWINGS_URL, {"is_active": "true"})
-        self.assertEqual(len(res_active.data), 1)
-        self.assertEqual(res_active.data[0]["id"], active_borrowing.id)
+        self.assertEqual(len(res_active.data["results"]), 1)
+        self.assertEqual(res_active.data["results"][0]["id"], active_borrowing.id)
 
         res_inactive = self.client.get(BORROWINGS_URL, {"is_active": "false"})
-        self.assertEqual(len(res_inactive.data), 1)
-        self.assertEqual(res_inactive.data[0]["id"], returned_borrowing.id)
+        self.assertEqual(len(res_inactive.data["results"]), 1)
+        self.assertEqual(res_inactive.data["results"][0]["id"], returned_borrowing.id)
 
         self.client.force_authenticate(user=self.admin)
         res_admin_filtered = self.client.get(
             BORROWINGS_URL, {"user_id": self.other_user.id}
         )
-        self.assertEqual(len(res_admin_filtered.data), 1)
-        self.assertEqual(res_admin_filtered.data[0]["id"], other_borrowing.id)
+        self.assertEqual(len(res_admin_filtered.data["results"]), 1)
+        self.assertEqual(
+            res_admin_filtered.data["results"][0]["id"], other_borrowing.id
+        )
+
+    @patch("borrowing.views.async_task")
+    @patch("borrowing.serializers.create_stripe_session")
+    def test_create_borrowing_succeeds_even_if_stripe_fails(
+        self, mock_stripe, mock_async_task
+    ):
+        mock_stripe.side_effect = stripe.StripeError("Stripe API timeout")
+        expected_date = timezone.now().date() + timedelta(days=5)
+        payload = {
+            "book": self.book.id,
+            "expected_return_date": expected_date.isoformat(),
+        }
+        res = self.client.post(BORROWINGS_URL, payload)
+
+        self.assertEqual(res.status_code, status.HTTP_201_CREATED)
+        self.book.refresh_from_db()
+        self.assertEqual(self.book.inventory, 1)

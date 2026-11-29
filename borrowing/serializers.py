@@ -1,3 +1,5 @@
+import logging
+import stripe
 from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
@@ -7,6 +9,8 @@ from book.serializers import BookSerializer
 from borrowing.models import Borrowing
 from payment.models import Payment
 from payment.stripe_helper import create_stripe_session
+
+logger = logging.getLogger(__name__)
 
 
 class BorrowingPaymentSerializer(serializers.ModelSerializer):
@@ -59,12 +63,21 @@ class BorrowingCreateSerializer(serializers.ModelSerializer):
             book.inventory -= 1
             book.save(update_fields=["inventory"])
             borrowing = Borrowing.objects.create(**validated_data)
+
+        try:
             create_stripe_session(
                 borrowing=borrowing,
                 request=self.context["request"],
                 payment_type=Payment.Type.PAYMENT,
             )
-            return borrowing
+        except stripe.StripeError as exc:
+            logger.error(
+                "Failed to create Stripe session for borrowing #%s: %s",
+                borrowing.id,
+                exc,
+            )
+
+        return borrowing
 
     def to_representation(self, instance):
         return BorrowingSerializer(instance, context=self.context).data
@@ -90,12 +103,20 @@ class BorrowingReturnSerializer(serializers.ModelSerializer):
             instance.actual_return_date = timezone.now().date()
             instance.save(update_fields=["actual_return_date"])
 
-            if instance.actual_return_date > instance.expected_return_date:
+        if instance.actual_return_date > instance.expected_return_date:
+            try:
                 create_stripe_session(
                     borrowing=instance,
                     request=self.context["request"],
                     payment_type=Payment.Type.FINE,
                 )
+            except stripe.StripeError as exc:
+                logger.error(
+                    "Failed to create Stripe fine session " "for borrowing #%s: %s",
+                    instance.id,
+                    exc,
+                )
+
         return instance
 
     def to_representation(self, instance):

@@ -1,7 +1,6 @@
 import stripe
 from django.conf import settings
 from django.shortcuts import get_object_or_404
-from django_q.tasks import async_task
 from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, status, viewsets
@@ -11,6 +10,7 @@ from rest_framework.response import Response
 
 from payment.models import Payment
 from payment.serializers import PaymentSerializer
+from payment.stripe_helper import fulfill_checkout_session
 
 stripe.api_key = settings.STRIPE_SECRET_KEY
 
@@ -33,12 +33,53 @@ class PaymentViewSet(
         return queryset
 
     @extend_schema(
-        summary="Confirm successful Stripe payment",
+        summary="Stripe Checkout webhook",
         description=(
-            "Callback endpoint for Stripe Checkout success redirect. "
-            "Verifies payment status "
-            "via Stripe API using session_id, marks the Payment as PAID, "
-            "and sends a Telegram notification."
+            "Receives signed webhook events from Stripe "
+            "(`checkout.session.completed`), "
+            "verifies the `Stripe-Signature` header, "
+            "marks the Payment as PAID, "
+            "and dispatches a Telegram notification."
+        ),
+        request=None,
+        responses={200: OpenApiTypes.OBJECT},
+    )
+    @action(
+        methods=["POST"],
+        detail=False,
+        url_path="webhook",
+        permission_classes=(AllowAny,),
+        authentication_classes=(),
+    )
+    def webhook(self, request):
+        payload = request.body
+        sig_header = request.META.get("HTTP_STRIPE_SIGNATURE", "")
+
+        try:
+            event = stripe.Webhook.construct_event(
+                payload=payload,
+                sig_header=sig_header,
+                secret=settings.STRIPE_WEBHOOK_SECRET,
+            )
+        except (ValueError, stripe.SignatureVerificationError):
+            return Response(
+                {"detail": "Invalid webhook payload or signature."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if event["type"] == "checkout.session.completed":
+            session = event["data"]["object"]
+            if session.get("payment_status") == "paid":
+                fulfill_checkout_session(session["id"])
+
+        return Response({"status": "ok"}, status=status.HTTP_200_OK)
+
+    @extend_schema(
+        summary="Stripe Checkout success redirect",
+        description=(
+            "Read-only UX landing page after Stripe Checkout redirect. "
+            "Displays the payment status without mutating database state "
+            "(payment confirmation is handled by the Stripe webhook)."
         ),
         parameters=[
             OpenApiParameter(
@@ -46,7 +87,8 @@ class PaymentViewSet(
                 type=OpenApiTypes.STR,
                 location=OpenApiParameter.QUERY,
                 required=True,
-                description="Stripe Checkout Session ID returned in the redirect URL.",
+                description="Stripe Checkout Session ID "
+                "returned in the redirect URL.",
             ),
         ],
         responses={200: PaymentSerializer},
@@ -66,46 +108,24 @@ class PaymentViewSet(
             )
 
         payment = get_object_or_404(Payment, session_id=session_id)
-
-        try:
-            session = stripe.checkout.Session.retrieve(session_id)
-        except stripe.error.StripeError as exc:
-            return Response(
-                {"detail": str(exc)},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        if session.payment_status == "paid":
-            if payment.status != Payment.Status.PAID:
-                payment.status = Payment.Status.PAID
-                payment.save(update_fields=["status"])
-
-                message = (
-                    f"<b>Payment Successful!</b>\n"
-                    f"Payment ID: #{payment.id}\n"
-                    f"Type: {payment.type}\n"
-                    f"Amount: ${payment.money_to_pay}\n"
-                    f"Borrowing ID: #{payment.borrowing.id}\n"
-                    f"Book: {payment.borrowing.book.title}\n"
-                    f"User: {payment.borrowing.user.email}"
-                )
-                async_task(
-                    "notification.tasks.send_telegram_notification",
-                    message,
-                )
-
-            serializer = self.get_serializer(payment)
-            return Response(serializer.data, status=status.HTTP_200_OK)
-
+        serializer = self.get_serializer(payment)
         return Response(
-            {"detail": "Payment has not been completed yet."},
-            status=status.HTTP_400_BAD_REQUEST,
+            {
+                "detail": (
+                    "Thank you! Your checkout session was completed. "
+                    "Payment confirmation is processed via Stripe webhook."
+                ),
+                "payment": serializer.data,
+            },
+            status=status.HTTP_200_OK,
         )
 
     @extend_schema(
         summary="Handle cancelled Stripe payment",
-        description="Callback endpoint for Stripe Checkout cancel redirect. "
-        "Informs the user that payment is paused.",
+        description=(
+            "Callback endpoint for Stripe Checkout cancel redirect. "
+            "Informs the user that payment is paused."
+        ),
     )
     @action(
         methods=["GET"],
